@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบนำเข้าและจัดการแผนการผลิต (Production Line with OK status)</title>
+    <!-- SheetJS Library สำหรับอ่าน/เขียนไฟล์ Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+        body {
+            background-color: #f4f6f9;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: #ffffff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+            max-width: 900px;
+            width: 100%;
+        }
+        .header-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #eef2f5;
+            padding-bottom: 15px;
+        }
+        h2 {
+            margin: 0;
+            color: #2c3e50;
+            font-size: 1.4rem;
+        }
+        .config-box {
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: #f8f9fa;
+            padding: 6px 12px;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        .config-box input {
+            width: 55px;
+            text-align: center;
+            padding: 3px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        
+        /* Upload Area */
+        .upload-section {
+            background-color: #f8f9fa;
+            border: 2px dashed #0d6efd;
+            border-radius: 6px;
+            padding: 12px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .file-input-wrapper {
+            display: inline-flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        input[type="file"] { display: none; }
+        .custom-file-btn {
+            background-color: #0d6efd;
+            color: white;
+            padding: 7px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 13px;
+            display: inline-block;
+        }
+        .custom-file-btn:hover { background-color: #0b5ed7; }
+        .file-name { font-size: 13px; color: #495057; font-style: italic; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #000000;
+            padding: 5px 8px;
+            text-align: right;
+            height: 32px;
+        }
+        th {
+            background-color: #ffffff;
+            color: #000000;
+            font-weight: bold;
+            text-align: center;
+        }
+        th.sorted-header {
+            background-color: #e8f0fe;
+            color: #0d6efd;
+        }
+        td.line-col {
+            background-color: #fbe5d6;
+            text-align: center;
+            font-weight: bold;
+            width: 12%;
+        }
+        input.cell-input {
+            width: 100%;
+            border: none;
+            background: transparent;
+            text-align: right;
+            font-size: 14px;
+            outline: none;
+            font-weight: 500;
+        }
+        input.cell-input:focus { background-color: #e8f0fe; }
+        .div-error { color: #000000; font-weight: normal; }
+
+        /* ปุ่ม OK และสถานะแถวเมื่อเลือก OK */
+        .btn-ok {
+            background-color: #f8f9fa;
+            color: #6c757d;
+            border: 1px solid #ced4da;
+            padding: 3px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: bold;
+            transition: all 0.2s ease;
+        }
+        .btn-ok:hover {
+            background-color: #e2e6ea;
+            color: #333;
+        }
+        /* Style เมื่อกดปุ่ม OK แล้ว */
+        tr.is-ok {
+            background-color: #e8f5e9; /* ไฮไลต์แถวเป็นสีเขียวอ่อน */
+        }
+        tr.is-ok .btn-ok {
+            background-color: #198754;
+            color: #ffffff;
+            border-color: #198754;
+        }
+
+        .btn-group {
+            margin-top: 18px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        button.action-btn {
+            padding: 7px 14px;
+            border: 1px solid #ced4da;
+            background-color: #ffffff;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #333;
+        }
+        button.action-btn:hover { background-color: #e9ecef; }
+        .btn-danger { color: #dc3545; border-color: #f5c2c7; }
+        .btn-danger:hover { background-color: #f8d7da; }
+        .btn-export { background-color: #198754; color: white; border-color: #198754; }
+        .btn-export:hover { background-color: #157347; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-panel">
+        <h2>ตารางจัดการการผลิต (Production Line)</h2>
+        <div class="config-box">
+            <label for="shiftHours">Target Hours:</label>
+            <input type="number" id="shiftHours" value="4" step="0.5" oninput="calculateAndSort()">
+            <span>Hr.</span>
+        </div>
+    </div>
+
+    <!-- ส่วนเลือกและอัปโหลดไฟล์ Excel / CSV -->
+    <div class="upload-section">
+        <div class="file-input-wrapper">
+            <label for="fileUpload" class="custom-file-btn">📁 เลือกไฟล์ Excel / CSV</label>
+            <input type="file" id="fileUpload" accept=".xlsx, .xls, .csv" onchange="handleFileUpload(event)">
+            <span id="fileNameDisplay" class="file-name">ยังไม่ได้เลือกไฟล์ (รองรับ .xlsx, .xls, .csv)</span>
+        </div>
+    </div>
+
+    <table id="prodTable">
+        <thead>
+            <tr>
+                <th style="width: 12%;">Line</th>
+                <th style="width: 18%;">Target/Hr</th>
+                <th style="width: 18%;">WIP(PCS)</th>
+                <th style="width: 18%;" class="sorted-header">WIP(Hr.) ▲</th>
+                <th style="width: 20%;">Requirement</th>
+                <th style="width: 14%; text-align: center;">Status</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody">
+            <!-- แถวสร้างผ่าน JavaScript -->
+        </tbody>
+    </table>
+
+    <div class="btn-group">
+        <button class="action-btn" onclick="addRow()">+ เพิ่ม Line ใหม่</button>
+        <button class="action-btn btn-export" onclick="exportExcel()">📥 ส่งออกเป็น Excel</button>
+        <button class="action-btn btn-danger" onclick="clearAll()">ล้างข้อมูลทั้งหมด</button>
+        <button class="action-btn" onclick="loadSampleData()">ดึงข้อมูลตัวอย่าง</button>
+    </div>
+</div>
+
+<script>
+    const defaultLines = [
+        'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10',
+        'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12'
+    ];
+
+    function initTable() {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+        
+        defaultLines.forEach(line => {
+            appendRowObject(line, '', '', false);
+        });
+        calculateAndSort();
+    }
+
+    function appendRowObject(lineName, target, wip, isOk) {
+        const tbody = document.getElementById('tableBody');
+        const tr = document.createElement('tr');
+        if (isOk) tr.classList.add('is-ok');
+
+        tr.innerHTML = `
+            <td class="line-col" contenteditable="true">${lineName}</td>
+            <td><input type="number" class="cell-input target-hr" value="${target !== null && target !== undefined ? target : ''}" oninput="calculateAndSort()"></td>
+            <td><input type="number" class="cell-input wip-pcs" value="${wip !== null && wip !== undefined ? wip : ''}" oninput="calculateAndSort()"></td>
+            <td class="wip-hr div-error">#DIV/0!</td>
+            <td class="requirement div-error">#DIV/0!</td>
+            <td style="text-align: center;">
+                <button class="btn-ok" onclick="toggleOk(this)">${isOk ? 'OK ✓' : 'OK'}</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    }
+
+    // ฟังก์ชันสลับสถานะ OK เมื่อกดปุ่ม
+    function toggleOk(btn) {
+        const row = btn.closest('tr');
+        row.classList.toggle('is-ok');
+        if (row.classList.contains('is-ok')) {
+            btn.textContent = 'OK ✓';
+        } else {
+            btn.textContent = 'OK';
+        }
+    }
+
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        document.getElementById('fileNameDisplay').textContent = "ไฟล์ที่เลือก: " + file.name;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+            const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+            if (jsonData.length === 0) {
+                alert('ไฟล์ไม่มีข้อมูล');
+                return;
+            }
+
+            processUploadedData(jsonData);
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function processUploadedData(rows) {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        let startIdx = 0;
+        if (rows.length > 0 && isNaN(parseFloat(rows[0][1]))) {
+            startIdx = 1; // ข้ามแถวหัวข้อ
+        }
+
+        let count = 0;
+        for (let i = startIdx; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row || row.length === 0) continue;
+
+            const line = row[0] ? String(row[0]).trim() : `Line ${i + 1}`;
+            const target = row[1] !== undefined && row[1] !== '' ? parseFloat(row[1]) : '';
+            const wip = row[2] !== undefined && row[2] !== '' ? parseFloat(row[2]) : '';
+
+            appendRowObject(line, isNaN(target) ? '' : target, isNaN(wip) ? '' : wip, false);
+            count++;
+        }
+
+        if (count === 0) {
+            initTable();
+            alert('ไม่พบข้อมูลที่ถูกต้องในไฟล์');
+        } else {
+            calculateAndSort();
+        }
+    }
+
+    function calculateAndSort() {
+        calculateValues();
+        sortRows();
+    }
+
+    function calculateValues() {
+        const shiftHours = parseFloat(document.getElementById('shiftHours').value) || 0;
+        const rows = document.querySelectorAll('#tableBody tr');
+
+        rows.forEach(row => {
+            const targetInput = row.querySelector('.target-hr').value.trim();
+            const wipInput = row.querySelector('.wip-pcs').value.trim();
+
+            const targetCell = row.querySelector('.wip-hr');
+            const reqCell = row.querySelector('.requirement');
+
+            if (targetInput === '' || parseFloat(targetInput) === 0) {
+                targetCell.textContent = '#DIV/0!';
+                targetCell.classList.add('div-error');
+                reqCell.textContent = '#DIV/0!';
+                reqCell.classList.add('div-error');
+                row.setAttribute('data-wip-hr', '999999');
+            } else {
+                const targetHr = parseFloat(targetInput);
+                const wipPcs = wipInput === '' ? 0 : parseFloat(wipInput);
+
+                let wipHr = wipPcs / targetHr;
+                let formattedWipHr = Number.isInteger(wipHr) ? wipHr : parseFloat(wipHr.toFixed(2));
+                
+                targetCell.textContent = formattedWipHr;
+                targetCell.classList.remove('div-error');
+
+                let requirement = (targetHr * shiftHours) - wipPcs;
+                reqCell.textContent = requirement;
+                reqCell.classList.remove('div-error');
+
+                row.setAttribute('data-wip-hr', wipHr);
+            }
+        });
+    }
+
+    function sortRows() {
+        const tbody = document.getElementById('tableBody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+
+        rows.sort((a, b) => {
+            const valA = parseFloat(a.getAttribute('data-wip-hr'));
+            const valB = parseFloat(b.getAttribute('data-wip-hr'));
+            return valA - valB;
+        });
+
+        rows.forEach(row => tbody.appendChild(row));
+    }
+
+    function addRow() {
+        const tbody = document.getElementById('tableBody');
+        const count = tbody.querySelectorAll('tr').length + 1;
+        appendRowObject(`C${count}`, '', '', false);
+        calculateAndSort();
+    }
+
+    function clearAll() {
+        const rows = document.querySelectorAll('#tableBody tr');
+        rows.forEach(row => {
+            row.querySelector('.target-hr').value = '';
+            row.querySelector('.wip-pcs').value = '';
+            row.classList.remove('is-ok');
+            row.querySelector('.btn-ok').textContent = 'OK';
+        });
+        calculateAndSort();
+    }
+
+    function loadSampleData() {
+        const sampleValues = {
+            'A1': { target: 50, wip: 144 },
+            'A2': { target: 10, wip: 72 },
+            'A3': { target: 100, wip: 50 },
+            'A4': { target: 50, wip: 50 },
+            'A5': { target: 10, wip: 50 }
+        };
+
+        const rows = document.querySelectorAll('#tableBody tr');
+        rows.forEach(row => {
+            const lineName = row.querySelector('.line-col').textContent.trim();
+            if (sampleValues[lineName]) {
+                row.querySelector('.target-hr').value = sampleValues[lineName].target;
+                row.querySelector('.wip-pcs').value = sampleValues[lineName].wip;
+            }
+        });
+        calculateAndSort();
+    }
+
+    function exportExcel() {
+        const rows = document.querySelectorAll('#tableBody tr');
+        const exportData = [['Line', 'Target/Hr', 'WIP(PCS)', 'WIP(Hr.)', 'Requirement', 'Status']];
+
+        rows.forEach(row => {
+            const line = row.querySelector('.line-col').textContent;
+            const target = row.querySelector('.target-hr').value;
+            const wip = row.querySelector('.wip-pcs').value;
+            const wipHr = row.querySelector('.wip-hr').textContent;
+            const req = row.querySelector('.requirement').textContent;
+            const status = row.classList.contains('is-ok') ? 'OK' : 'Pending';
+
+            exportData.push([line, target, wip, wipHr, req, status]);
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet(exportData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Production_Data");
+        XLSX.writeFile(wb, "Production_Line_Calculated.xlsx");
+    }
+
+    initTable();
+</script>
+
+</body>
+</html>
